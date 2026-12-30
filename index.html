@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MagazynFlow v11.11 — Picking & Putaway (Excel v11 Parity)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+  <style>
+    @media print {
+      @page { size: A4 landscape; margin: 8mm; }
+      .no-print { display: none !important; }
+      body { background: #fff !important; font-size: 10px; }
+      .card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; break-inside: avoid; }
+    }
+    .drop-active { border-color: #2563eb !important; background: #eff6ff !important; }
+
+    /* Styl tabel jak w Excelu */
+    .excel-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .excel-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background-color: #1e293b;
+      color: #f8fafc;
+      font-weight: 600;
+      padding: 8px 10px;
+      border: 1px solid #334155;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    .excel-table thead th:hover {
+      background-color: #334155;
+    }
+    .excel-table tbody td {
+      padding: 6px 10px;
+      border: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    .excel-table tbody tr:nth-child(even) {
+      background-color: #f8fafc;
+    }
+    .excel-table tbody tr:hover {
+      background-color: #eff6ff !important;
+    }
+    .excel-table tfoot td {
+      background-color: #e2e8f0;
+      font-weight: 700;
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      white-space: nowrap;
+    }
+    .table-scroll {
+      max-height: 440px;
+      overflow: auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+    }
+    .badge-ok { background: #dcfce7; color: #166534; font-weight: 700; }
+    .badge-warn { background: #fef3c7; color: #92400e; font-weight: 700; }
+    .badge-bad { background: #fee2e2; color: #991b1b; font-weight: 700; }
+    .stop-group-row { cursor: pointer; }
+    .stop-group-row:hover td { background-color: #dbeafe !important; }
+    .stop-detail-row td { background-color: #f8fafc !important; padding: 0 !important; }
+    .stop-detail-box { padding: 8px 12px 10px 28px; border-left: 3px solid #2563eb; margin: 4px 8px; background: #ffffff; border-radius: 4px; }
+    .sort-arrow { font-size: 10px; opacity: 0.7; margin-left: 4px; }
+      /* Poprawki mobilne (PWA) */
+    @media (max-width: 640px) {
+      header h1 { font-size: 1rem; }
+      .excel-table thead th, .excel-table tbody td { padding: 5px 7px; font-size: 11px; }
+      .table-scroll { max-height: 320px; }
+      #searchInput { width: 100%; }
+    }
+</style>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MagazynFlow" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans">
+  <header class="bg-slate-900 text-white shadow no-print">
+    <div class="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">MagazynFlow <span class="text-emerald-400 font-semibold">v11.11</span> <span class="text-blue-400 font-normal">| Raport zmianowy (styl Excel)</span></h1>
+        <p class="text-xs text-slate-300">100% lokalnie w przeglądarce • Bez przesunięcia czasu +1 h • Etykiety na wykresach • Formatowanie warunkowe</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnModePicking" class="px-3 py-1.5 rounded text-xs font-semibold bg-blue-600 text-white">PICKING</button>
+        <button id="btnModePutaway" class="px-3 py-1.5 rounded text-xs font-semibold bg-slate-700 text-slate-200 hover:bg-slate-600">PUTAWAY</button>
+        <button id="btnExportXlsx" class="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">Eksport XLSX</button>
+        <button id="btnExportCsv" class="px-3 py-1.5 rounded text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white">CSV</button>
+        <button onclick="window.print()" class="px-3 py-1.5 rounded text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white">Drukuj A4</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 py-4 space-y-4">
+    <!-- Panel wejściowy -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4 no-print">
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-800">1. Eksport WMS (.xlsx / .csv)</h2>
+          <span id="badgeDataStatus" class="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">Brak pliku</span>
+        </div>
+        <label id="dropWms" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-lg p-3.5 cursor-pointer hover:border-blue-400 transition">
+          <span class="text-xs font-semibold text-slate-700">Przeciągnij plik lub kliknij</span>
+          <span class="text-[11px] text-slate-500 mt-1">Obsługa kolumn Picking i Putaway</span>
+          <input id="inputWms" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+        </label>
+        <p id="wmsFileName" class="text-[11px] text-slate-500 mt-2 truncate">Wgraj eksport, aby przeliczyć dane</p>
+        <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+          <label class="text-blue-700 hover:underline font-medium cursor-pointer">
+            + Opcjonalny plik PUTAWAY (do porównania PICK vs PUT)
+            <input id="inputPutaway" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+          </label>
+          <span id="badgePutStatus" class="text-slate-400 truncate max-w-[120px]">brak</span>
+        </div>
+      </div>
+
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-800">2. Słownik loginów (.xlsx / .csv)</h2>
+          <span id="badgeDictCount" class="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-700">0 wpisów</span>
+        </div>
+        <label id="dropDict" class="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-lg p-3.5 cursor-pointer hover:border-blue-400 transition">
+          <span class="text-xs font-semibold text-slate-700">Przeciągnij słownik lub kliknij</span>
+          <span class="text-[11px] text-slate-500 mt-1">Kolumny: LOGIN, Zmiana, Pracownik</span>
+          <input id="inputDict" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+        </label>
+        <div class="flex items-center justify-between mt-2 text-[11px]">
+          <button id="btnPasteDict" class="text-blue-600 hover:underline font-medium">Edytuj / wklej słownik</button>
+          <div class="space-x-2">
+            <button id="btnExportDictJson" class="text-slate-600 hover:underline">Eksport JSON</button>
+            <label class="text-slate-600 hover:underline cursor-pointer">Import JSON<input id="inputDictJson" type="file" accept=".json" class="hidden" /></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-2">
+        <h2 class="text-sm font-bold text-slate-800">3. Parametry zmiany i progów</h2>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[11px] text-slate-500">Cel (szt./h)</label>
+            <input id="paramTarget" type="number" value="150" min="1" class="w-full border border-slate-300 rounded px-2 py-1 text-xs font-semibold" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-500">Postój (min)</label>
+            <input id="paramStopMin" type="number" value="5" min="1" class="w-full border border-slate-300 rounded px-2 py-1 text-xs font-semibold" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-500">Podział (h)</label>
+            <input id="paramSplitH" type="number" value="3" step="0.5" min="0.5" class="w-full border border-slate-300 rounded px-2 py-1 text-xs font-semibold" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] text-slate-700 pt-1">
+          <input id="paramStrict06" type="checkbox" checked class="rounded" />
+          <span>Ścisła granica 06:00 (22:00–05:59 = Noc, ≥06:00 = Dzień)</span>
+        </label>
+        <div class="flex items-center justify-between pt-1">
+          <button id="btnToggleMapping" class="text-[11px] text-blue-600 hover:underline font-medium">Mapowanie kolumn</button>
+          <span id="mappingDiag" class="text-[11px] text-slate-500 truncate max-w-[200px]">auto</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel ręcznego mapowania -->
+    <section id="mappingPanel" class="hidden card bg-white rounded-xl p-4 shadow-sm border border-blue-200 no-print">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-xs font-bold text-slate-800 uppercase">Ręczne mapowanie kolumn z pliku WMS</h3>
+        <button id="btnApplyMapping" class="px-3 py-1 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700">Zastosuj i przelicz</button>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+        <div><label class="block text-[11px] text-slate-500 mb-1">Login / Zbieracz</label><select id="mapLogin" class="w-full border rounded px-2 py-1"></select></div>
+        <div><label class="block text-[11px] text-slate-500 mb-1">Data i czas</label><select id="mapTime" class="w-full border rounded px-2 py-1"></select></div>
+        <div><label class="block text-[11px] text-slate-500 mb-1">Ilość</label><select id="mapQty" class="w-full border rounded px-2 py-1"></select></div>
+        <div><label class="block text-[11px] text-slate-500 mb-1">Lokalizacja</label><select id="mapLoc" class="w-full border rounded px-2 py-1"></select></div>
+        <div><label class="block text-[11px] text-slate-500 mb-1">Nr zadania (opc.)</label><select id="mapTask" class="w-full border rounded px-2 py-1"></select></div>
+      </div>
+    </section>
+
+    <!-- Pasek stanu + filtr zmiany + wyszukiwarka -->
+    <section class="card bg-white rounded-xl px-4 py-2.5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 text-xs">
+        <span id="activeProcessBadge" class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold">PROCES: PICKING</span>
+        <span id="statusSummary" class="text-slate-600">Gotowy — wgraj plik WMS (.xlsx lub .csv)</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-xs no-print">
+        <div class="flex items-center gap-1.5">
+          <label class="text-slate-500">Szukaj:</label>
+          <input id="searchInput" type="text" placeholder="login lub nazwisko..." class="border border-slate-300 rounded px-2 py-1 text-xs w-44" />
+        </div>
+        <div class="flex items-center gap-1.5">
+          <label class="text-slate-500">Zmiana:</label>
+          <select id="filterShift" class="border border-slate-300 rounded px-2 py-1 text-xs font-medium">
+            <option value="ALL">Wszystkie zmiany</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI -->
+    <section class="grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div class="card bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 border-l-4 border-l-blue-600">
+        <div class="text-[11px] font-medium text-slate-500 uppercase">Suma ilości</div>
+        <div id="kpiQty" class="text-2xl font-bold text-slate-900 mt-0.5">0</div>
+        <div id="kpiRows" class="text-[11px] text-slate-400">0 zadań</div>
+      </div>
+      <div class="card bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 border-l-4 border-l-indigo-600">
+        <div class="text-[11px] font-medium text-slate-500 uppercase">Sesje zmianowe</div>
+        <div id="kpiSessions" class="text-2xl font-bold text-slate-900 mt-0.5">0</div>
+        <div class="text-[11px] text-slate-400">Klucz_Zmiany</div>
+      </div>
+      <div class="card bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 border-l-4 border-l-emerald-600">
+        <div class="text-[11px] font-medium text-slate-500 uppercase">Śr. wydajność</div>
+        <div id="kpiAvgRate" class="text-2xl font-bold text-emerald-700 mt-0.5">0.0</div>
+        <div id="kpiTargetSub" class="text-[11px] text-slate-400">cel: 150 szt./h</div>
+      </div>
+      <div class="card bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 border-l-4 border-l-teal-500">
+        <div class="text-[11px] font-medium text-slate-500 uppercase">% ≥ celu</div>
+        <div id="kpiPctOk" class="text-2xl font-bold text-teal-700 mt-0.5">0%</div>
+        <div id="kpiCountOk" class="text-[11px] text-slate-400">0 / 0 sesji</div>
+      </div>
+      <div id="kpiStopsCard" class="card bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 border-l-4 border-l-emerald-500 transition-colors">
+        <div class="flex items-center justify-between gap-1">
+          <div class="text-[11px] font-medium text-slate-500 uppercase">Postoje per login</div>
+          <span id="kpiStopsFace" class="text-base leading-none" title="Skala postojów względem czasu pracy">😊</span>
+        </div>
+        <div class="flex items-baseline gap-1.5 mt-0.5">
+          <div id="kpiStopsPct" class="text-2xl font-bold text-emerald-700">0.0%</div>
+          <div id="kpiStops" class="text-xs font-semibold text-slate-600">(0)</div>
+        </div>
+        <div id="kpiStopsMin" class="text-[11px] text-slate-500">00:00 łącznie</div>
+      </div>
+      <div class="card bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 border-l-4 border-l-rose-500">
+        <div class="text-[11px] font-medium text-slate-500 uppercase">Brak w słowniku</div>
+        <div id="kpiUnmapped" class="text-2xl font-bold text-rose-600 mt-0.5">0</div>
+        <div class="text-[11px] text-slate-400">sesji bez nazwy</div>
+      </div>
+    </section>
+
+    <!-- Wykresy (5 wykresów w stylu dashboardu Excel) -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <h3 class="text-sm font-bold text-slate-800 mb-2">1. Wydajność godzinowa per zmiana (szt./h vs cel)</h3>
+        <div style="height: 290px;"><canvas id="chartHourlyRate"></canvas></div>
+      </div>
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <h3 class="text-sm font-bold text-slate-800 mb-2">2. Wolumen godzinowy per zmiana (ilość i aktywne sesje)</h3>
+        <div style="height: 290px;"><canvas id="chartHourlyVol"></canvas></div>
+      </div>
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h3 class="text-sm font-bold text-slate-800">3. Porównanie PICK vs PUT per zmiana</h3>
+            <span id="badgePickPutLeader" class="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">Brak danych</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs mb-2">
+            <div class="rounded-lg bg-blue-50/70 border border-blue-100 p-2">
+              <div class="font-bold text-blue-900">PICK (operacje / ludzie)</div>
+              <div id="pickOpsStat" class="text-sm font-bold text-blue-700 mt-0.5">0 (0%)</div>
+              <div id="pickUsersStat" class="text-[11px] text-blue-800">0 loginów (0%)</div>
+            </div>
+            <div class="rounded-lg bg-amber-50/70 border border-amber-100 p-2">
+              <div class="font-bold text-amber-900">PUT (operacje / ludzie)</div>
+              <div id="putOpsStat" class="text-sm font-bold text-amber-700 mt-0.5">0 (0%)</div>
+              <div id="putUsersStat" class="text-[11px] text-amber-800">0 loginów (0%)</div>
+            </div>
+          </div>
+        </div>
+        <div style="height: 175px;"><canvas id="chartPickPut"></canvas></div>
+      </div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-slate-800">4. Wydajność per login (szt./h vs cel)</h3>
+          <div class="flex items-center gap-1.5">
+            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold" id="chart4BucketTabs">
+              <button type="button" data-bucket="ALL" class="bucket-btn px-2 py-0.5 rounded-md bg-slate-900 text-white">Wszystkie</button>
+              <button type="button" data-bucket="GT" class="bucket-btn px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900">&gt; 3 h</button>
+              <button type="button" data-bucket="LE" class="bucket-btn px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900">≤ 3 h</button>
+            </div>
+            <span id="badgeChartSessionsCount" class="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">0 sesji</span>
+          </div>
+        </div>
+        <div class="overflow-y-auto border border-slate-100 rounded p-1" style="height: 460px;">
+          <div id="innerChartSessions" style="height: 460px;">
+            <canvas id="chartAllSessions"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-bold text-slate-800">5. Postoje per login (% czasu pracy sesji)</h3>
+          <span id="badgeChartStopsCount" class="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold">0 osób</span>
+        </div>
+        <div class="overflow-y-auto border border-slate-100 rounded p-1" style="height: 460px;">
+          <div id="innerChartStops" style="height: 460px;">
+            <canvas id="chartStopsByUser"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Wydajność wybranego pracownika per godzina -->
+    <section class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">6. Wydajność pracownika per godzina (szt./h vs cel)</h3>
+          <p class="text-[11px] text-slate-500">Kliknij pracownika na liście lub wybierz z listy rozwijanej, aby zobaczyć wydajność (słupki) oraz udział postojów w godzinie (pasek tła / kreskowanie).</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span id="badgeWorkerSelected" class="px-2.5 py-1 rounded bg-blue-50 text-blue-800 font-semibold">Brak wybranego pracownika</span>
+          <select id="selectWorkerHourly" class="border border-slate-300 rounded px-2.5 py-1 text-xs font-medium min-w-[240px]">
+            <option value="">— wybierz pracownika —</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+        <div class="border border-slate-200 rounded-lg p-2 bg-slate-50/60 max-h-[300px] overflow-y-auto">
+          <div class="text-[11px] font-bold text-slate-600 uppercase px-1.5 pb-1.5 border-b border-slate-200">Pracownicy (kliknij)</div>
+          <div id="workerPickerList" class="divide-y divide-slate-100 mt-1 text-xs">
+            <div class="py-4 text-center text-slate-400">Wgraj plik WMS</div>
+          </div>
+        </div>
+        <div class="lg:col-span-3" style="height: 300px;">
+          <canvas id="chartWorkerHourly"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zestawienie godzinowe -->
+    <section class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-sm font-bold text-slate-800">Zestawienie godzinowe per zmiana</h3>
+        <span class="text-[11px] text-slate-500">Zielony: ≥ cel • Żółty: 85–99% celu • Czerwony: &lt; 85% celu</span>
+      </div>
+      <div class="table-scroll">
+        <table class="excel-table">
+          <thead>
+            <tr>
+              <th>Godzina</th>
+              <th class="text-right">Zadania</th>
+              <th class="text-right">Ilość</th>
+              <th class="text-right">Ilość loginów / pracowników</th>
+              <th class="text-right">Szac. szt./h</th>
+              <th class="text-right">vs Cel</th>
+              <th class="text-right">% realizacji</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyHourly"><tr><td colspan="7" class="py-4 text-center text-slate-400">Brak danych</td></tr></tbody>
+          <tfoot id="tfootHourly"></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- Sesje > X h -->
+    <section class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+      <div class="flex items-center justify-between mb-2">
+        <h3 id="titleSessionsLong" class="text-sm font-bold text-slate-800">Wydajność (&gt; 3 h) per login</h3>
+        <span id="countSessionsLong" class="text-xs font-semibold text-slate-600">0 sesji</span>
+      </div>
+      <div class="table-scroll">
+        <table class="excel-table" id="tableLong">
+          <thead>
+            <tr>
+              <th data-sort="shiftKey">Klucz_Zmiany<span class="sort-arrow">⇅</span></th>
+              <th data-sort="login">Login<span class="sort-arrow">⇅</span></th>
+              <th data-sort="name">Pracownik<span class="sort-arrow">⇅</span></th>
+              <th data-sort="shift">Zmiana<span class="sort-arrow">⇅</span></th>
+              <th data-sort="winLabel">Okno zmiany<span class="sort-arrow">⇅</span></th>
+              <th>Start</th>
+              <th>Koniec</th>
+              <th data-sort="tasks" class="text-right">Zadania<span class="sort-arrow">⇅</span></th>
+              <th data-sort="qty" class="text-right">Ilość<span class="sort-arrow">⇅</span></th>
+              <th data-sort="durationH" class="text-right">Czas [h]<span class="sort-arrow">⇅</span></th>
+              <th class="text-right">Czas [g:mm]</th>
+              <th data-sort="rate" class="text-right">szt./h<span class="sort-arrow">⇅</span></th>
+              <th data-sort="vsTarget" class="text-right">vs Cel<span class="sort-arrow">⇅</span></th>
+              <th data-sort="stopCount" class="text-right">Postoje<span class="sort-arrow">⇅</span></th>
+              <th data-sort="stopSum" class="text-right">Suma [min]<span class="sort-arrow">⇅</span></th>
+              <th data-sort="stopMax" class="text-right">Max [min]<span class="sort-arrow">⇅</span></th>
+            </tr>
+          </thead>
+          <tbody id="tbodySessionsLong"><tr><td colspan="11" class="py-4 text-center text-slate-400">Brak sesji w tej grupie</td></tr></tbody>
+          <tfoot id="tfootSessionsLong"></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- Sesje <= X h -->
+    <section class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+      <div class="flex items-center justify-between mb-2">
+        <h3 id="titleSessionsShort" class="text-sm font-bold text-slate-800">Wydajność (≤ 3 h) per login</h3>
+        <span id="countSessionsShort" class="text-xs font-semibold text-slate-600">0 sesji</span>
+      </div>
+      <div class="table-scroll">
+        <table class="excel-table" id="tableShort">
+          <thead>
+            <tr>
+              <th data-sort="shiftKey">Klucz_Zmiany<span class="sort-arrow">⇅</span></th>
+              <th data-sort="login">Login<span class="sort-arrow">⇅</span></th>
+              <th data-sort="name">Pracownik<span class="sort-arrow">⇅</span></th>
+              <th data-sort="shift">Zmiana<span class="sort-arrow">⇅</span></th>
+              <th data-sort="winLabel">Okno zmiany<span class="sort-arrow">⇅</span></th>
+              <th>Start</th>
+              <th>Koniec</th>
+              <th data-sort="tasks" class="text-right">Zadania<span class="sort-arrow">⇅</span></th>
+              <th data-sort="qty" class="text-right">Ilość<span class="sort-arrow">⇅</span></th>
+              <th data-sort="durationH" class="text-right">Czas [h]<span class="sort-arrow">⇅</span></th>
+              <th class="text-right">Czas [g:mm]</th>
+              <th data-sort="rate" class="text-right">szt./h<span class="sort-arrow">⇅</span></th>
+              <th data-sort="vsTarget" class="text-right">vs Cel<span class="sort-arrow">⇅</span></th>
+              <th data-sort="stopCount" class="text-right">Postoje<span class="sort-arrow">⇅</span></th>
+              <th data-sort="stopSum" class="text-right">Suma [min]<span class="sort-arrow">⇅</span></th>
+              <th data-sort="stopMax" class="text-right">Max [min]<span class="sort-arrow">⇅</span></th>
+            </tr>
+          </thead>
+          <tbody id="tbodySessionsShort"><tr><td colspan="11" class="py-4 text-center text-slate-400">Brak sesji w tej grupie</td></tr></tbody>
+          <tfoot id="tfootSessionsShort"></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- Podsumowanie postojów -->
+    <section class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+      <h3 class="text-sm font-bold text-slate-800 mb-2">Podsumowanie postojów per login (sesja zmianowa)</h3>
+      <div class="table-scroll">
+        <table class="excel-table">
+          <thead>
+            <tr>
+              <th>Klucz_Zmiany</th>
+              <th>Login</th>
+              <th>Pracownik</th>
+              <th>Zmiana</th>
+              <th class="text-right">Liczba postojów</th>
+              <th class="text-right">Suma [min]</th>
+              <th class="text-right">Max [min]</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyStopsSummary"><tr><td colspan="7" class="py-4 text-center text-slate-400">Brak postojów</td></tr></tbody>
+          <tfoot id="tfootStopsSummary"></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- Szczegółowy log postojów (grupowany po loginie, rozwijany + nowe okno) -->
+    <section class="card bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">Szczegółowy log postojów per login (≥ próg)</h3>
+          <p class="text-[11px] text-slate-500">Kliknij wiersz loginu, aby rozwinąć przestoje — lub użyj „Nowe okno”, aby otworzyć osobny podgląd zbieracza.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btnExpandAllStops" class="px-2.5 py-1 rounded border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Rozwiń / Zwiń wszystko</button>
+          <span class="text-[11px] text-rose-600 font-semibold">Podświetlenie: ≥ 30 min (czerwony), ≥ 15 min (żółty)</span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="excel-table">
+          <thead>
+            <tr>
+              <th style="width:34px;"></th>
+              <th>Klucz_Zmiany</th>
+              <th>Login</th>
+              <th>Pracownik</th>
+              <th class="text-right">Liczba postojów</th>
+              <th class="text-right">Suma [min]</th>
+              <th class="text-right">Max [min]</th>
+              <th class="text-center">Okno</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyStopsLog"><tr><td colspan="8" class="py-4 text-center text-slate-400">Brak postojów</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal edycji słownika -->
+  <div id="dictModal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50 no-print">
+    <div class="bg-white rounded-xl shadow-xl max-w-2xl w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-800">Wklej słownik loginów (LOGIN;Zmiana;Pracownik lub tabulatory z Excela)</h3>
+        <button id="btnCloseDictModal" class="text-slate-400 hover:text-slate-700 text-lg leading-none">&times;</button>
+      </div>
+      <textarea id="dictTextarea" rows="10" class="w-full border border-slate-300 rounded p-2 text-xs font-mono" placeholder="LOD061077136	KOK	Karpets Mariia&#10;LOD061075608	KOK	Lozko Serhii"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="btnSaveDictText" class="px-4 py-1.5 bg-blue-600 text-white rounded text-xs font-semibold hover:bg-blue-700">Zapisz słownik</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Rejestracja pluginu etykiet na wykresach (jeśli załadowany)
+    if (typeof Chart !== 'undefined' && typeof ChartDataLabels !== 'undefined') {
+      Chart.register(ChartDataLabels);
+    }
+
+    const state = {
+      mode: 'PICKING',
+      rawRows: [],
+      headers: [],
+      fileName: '',
+      dict: {},
+      mapping: { login: '', time: '', qty: '', loc: '', task: '' },
+      lastResult: null,
+      sort: { col: 'rate', dir: -1 },
+      chart4Bucket: 'ALL',
+      selectedWorkerKey: '',
+      expandedStopKeys: new Set(),
+      charts: { hourlyRate: null, hourlyVol: null, pickPut: null, allSessions: null, stopsByUser: null, workerHourly: null },
+      putRows: [],
+      putFileName: ''
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    // ---- BEZPIECZNE PARSOWANIE DATY BEZ PRZESUNIĘCIA +1h (UTC/CET) ----
+    function excelSerialToLocalDate(serial) {
+      const totalSeconds = Math.round((serial - 25569) * 86400);
+      const utcMs = totalSeconds * 1000;
+      const d = new Date(utcMs);
+      return new Date(
+        d.getUTCFullYear(),
+        d.getUTCMonth(),
+        d.getUTCDate(),
+        d.getUTCHours(),
+        d.getUTCMinutes(),
+        d.getUTCSeconds()
+      );
+    }
+
+    function parseLocalDate(val) {
+      if (val === null || val === undefined || val === '') return null;
+      if (typeof val === 'number' && val > 20000 && val < 80000) {
+        return excelSerialToLocalDate(val);
+      }
+      if (val instanceof Date && !isNaN(val.getTime())) return val;
+      const s = String(val).trim();
+      let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+      m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0));
+      const fallback = new Date(s);
+      return isNaN(fallback.getTime()) ? null : fallback;
+    }
+
+    function parseNumberSafe(val) {
+      if (typeof val === 'number') return isFinite(val) ? val : 0;
+      if (val === null || val === undefined || val === '') return 0;
+      const clean = String(val).replace(/\s+/g, '').replace(',', '.');
+      const n = parseFloat(clean);
+      return isFinite(n) ? n : 0;
+    }
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function formatDateTime(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+    function formatDateKey(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+    function formatDurationHHMM(hours) {
+      const totalMin = Math.round(hours * 60);
+      return `${Math.floor(totalMin / 60)}:${pad2(totalMin % 60)}`;
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function formatDurationFromMinutes(mins) {
+      const totalSec = Math.max(0, Math.round((Number(mins) || 0) * 60));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (h > 0) return `${h}:${pad2(m)}:${pad2(s)}`;
+      return `${pad2(m)}:${pad2(s)}`;
+    }
+
+    function lerp(a, b, t) { return a + (b - a) * Math.max(0, Math.min(1, t)); }
+    function stopPctColor(pct) {
+      // <10% green -> 12.5% amber -> >=15% red (smooth interpolation)
+      let r, g, b;
+      if (pct <= 10) {
+        const t = pct / 10;
+        r = lerp(22, 217, t);
+        g = lerp(163, 119, t);
+        b = lerp(74, 6, t);
+      } else if (pct < 15) {
+        const t = (pct - 10) / 5;
+        r = lerp(217, 220, t);
+        g = lerp(119, 38, t);
+        b = lerp(6, 38, t);
+      } else {
+        r = 220; g = 38; b = 38;
+      }
+      const hex = `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+      const bg = pct < 10 ? 'rgba(22,163,74,0.09)' : pct < 15 ? 'rgba(245,158,11,0.14)' : 'rgba(220,38,38,0.12)';
+      const face = pct < 10 ? '😊' : pct < 15 ? '😐' : '😞';
+      return { hex, bg, face };
+    }
+
+    function chart5StopColor(pct) {
+      if (pct <= 16.0) return '#16a34a';
+      if (pct <= 18.2) return '#f97316';
+      return '#dc2626';
+    }
+
+    function getRateClass(rate, target) {
+      if (rate >= target) return 'badge-ok';
+      if (rate >= target * 0.85) return 'badge-warn';
+      return 'badge-bad';
+    }
+
+    function getShiftWindow(d, strict06) {
+      const h = d.getHours();
+      const nightEndHour = strict06 ? 6 : 7;
+      if (h >= 22) {
+        const startStr = formatDateKey(d);
+        return { key: `${startStr} 22:00`, label: `Noc ${startStr} 22:00–06:00` };
+      }
+      if (h < nightEndHour) {
+        const prev = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+        const startStr = formatDateKey(prev);
+        return { key: `${startStr} 22:00`, label: `Noc ${startStr} 22:00–06:00` };
+      }
+      const startStr = formatDateKey(d);
+      return { key: `${startStr} 06:00`, label: `Dzień ${startStr} 06:00–22:00` };
+    }
+
+    function findCol(headers, candidates) {
+      const lower = headers.map(h => h.toLowerCase().trim());
+      for (const cand of candidates) {
+        const idx = lower.findIndex(h => h === cand);
+        if (idx !== -1) return headers[idx];
+      }
+      for (const cand of candidates) {
+        const idx = lower.findIndex(h => h.includes(cand));
+        if (idx !== -1) return headers[idx];
+      }
+      return '';
+    }
+
+    function autoMapColumns(headers) {
+      const isPutawayExport = headers.some(h => h.toLowerCase().includes('odłożenia') || h.toLowerCase().includes('odlozenia'));
+      const login = findCol(headers, ['operator', 'zbieracz', 'login', 'użytkownik', 'user', 'pracownik']);
+      const time = isPutawayExport
+        ? findCol(headers, ['czas odłożenia', 'czas odlozenia', 'czas rozpoczęcia', 'czas zakończenia zbierania', 'czas zakończenia', 'czas', 'data'])
+        : findCol(headers, ['czas zakończenia zbierania', 'czas zakończenia', 'czas odłożenia', 'czas', 'data', 'timestamp', 'utworzono', 'zakończenie']);
+      const qty = isPutawayExport
+        ? findCol(headers, ['faktyczna ilość odłożenia', 'faktyczna ilosc odlozenia', 'ilość odłożenia', 'ilość do odłożenia', 'ilość wybrana', 'ilość', 'qty', 'szt'])
+        : findCol(headers, ['ilość wybrana', 'ilosc wybrana', 'faktyczna ilość odłożenia', 'ilość', 'ilosc', 'qty', 'szt']);
+      const loc = findCol(headers, ['lokalizacja odłożenia', 'numer lokalizacji magazynu', 'lokalizacja', 'location', 'miejsce', 'loc']);
+      const task = findCol(headers, ['nr powiązanego zadania', 'numer zadania', 'nr zadania', 'zadanie', 'task']);
+      state.mapping = { login, time, qty, loc, task };
+      populateMappingSelects(headers);
+    }
+
+    function populateMappingSelects(headers) {
+      const opts = ['<option value="">— brak —</option>']
+        .concat(headers.map(h => `<option value="${escapeHtml(h)}">${escapeHtml(h)}</option>`))
+        .join('');
+      ['mapLogin', 'mapTime', 'mapQty', 'mapLoc', 'mapTask'].forEach(id => { el(id).innerHTML = opts; });
+      el('mapLogin').value = state.mapping.login;
+      el('mapTime').value = state.mapping.time;
+      el('mapQty').value = state.mapping.qty;
+      el('mapLoc').value = state.mapping.loc;
+      el('mapTask').value = state.mapping.task;
+      el('mappingDiag').textContent = `${state.mapping.login || '?'} | ${state.mapping.time || '?'} | ${state.mapping.qty || '?'}`;
+    }
+
+    function readSpreadsheetFile(file, callback) {
+      const reader = new FileReader();
+      const isCsv = file.name.toLowerCase().endsWith('.csv');
+      reader.onload = (e) => {
+        try {
+          if (typeof XLSX === 'undefined') {
+            alert('Biblioteka SheetJS (XLSX) nie została załadowana (brak internetu / blokada CDN). Zapisz plik jako CSV lub sprawdź dostęp sieci.');
+            return;
+          }
+          let wb;
+          if (isCsv) wb = XLSX.read(e.target.result, { type: 'string', raw: true });
+          else wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: false, raw: true });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          callback(XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true }));
+        } catch (err) {
+          alert('Błąd odczytu pliku: ' + err.message);
+        }
+      };
+      if (isCsv) reader.readAsText(file, 'UTF-8');
+      else reader.readAsArrayBuffer(file);
+    }
+
+    function handleWmsFile(file) {
+      if (!file) return;
+      state.fileName = file.name;
+      el('wmsFileName').textContent = `Wczytywanie: ${file.name}...`;
+      readSpreadsheetFile(file, (rows) => {
+        if (!rows.length) return alert('Plik jest pusty lub nie zawiera poprawnych wierszy.');
+        state.rawRows = rows;
+        state.headers = Object.keys(rows[0]);
+        autoMapColumns(state.headers);
+        el('badgeDataStatus').textContent = `${rows.length} wierszy`;
+        el('badgeDataStatus').className = 'text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold';
+        el('wmsFileName').textContent = `Plik: ${file.name}`;
+        processAndRender();
+      });
+    }
+
+    function handleDictFile(file) {
+      if (!file) return;
+      readSpreadsheetFile(file, (rows) => {
+        if (!rows.length) return;
+        const headers = Object.keys(rows[0]);
+        const cLogin = findCol(headers, ['login', 'zbieracz', 'user', 'id']) || headers[0];
+        const cShift = findCol(headers, ['zmiana', 'shift', 'brygada']) || headers[1] || '';
+        const cName = findCol(headers, ['pracownik', 'nazwisko', 'imie', 'name']) || headers[2] || '';
+        rows.forEach(r => {
+          const login = String(r[cLogin] || '').trim().toUpperCase();
+          if (!login) return;
+          state.dict[login] = { shift: String(r[cShift] || '').trim(), name: String(r[cName] || '').trim() };
+        });
+        el('badgeDictCount').textContent = `${Object.keys(state.dict).length} wpisów`;
+        if (state.rawRows.length) processAndRender();
+      });
+    }
+
+    function sortArray(arr) {
+      const { col, dir } = state.sort;
+      return [...arr].sort((a, b) => {
+        const va = a[col], vb = b[col];
+        if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+        return String(va || '').localeCompare(String(vb || ''), 'pl') * dir;
+      });
+    }
+
+    function processAndRender() {
+      if (!state.rawRows.length) return;
+      const target = Math.max(1, parseNumberSafe(el('paramTarget').value) || 150);
+      const stopThreshold = Math.max(1, parseNumberSafe(el('paramStopMin').value) || 5);
+      const splitH = Math.max(0.5, parseNumberSafe(el('paramSplitH').value) || 3);
+      const strict06 = el('paramStrict06').checked;
+      const searchQ = el('searchInput').value.trim().toLowerCase();
+      const m = state.mapping;
+
+      if (!m.login || !m.time) {
+        el('statusSummary').textContent = 'Ustaw mapowanie kolumn Login i Data i czas!';
+        return;
+      }
+
+      const records = [];
+      let skipped = 0;
+      const shiftSet = new Map();
+
+      for (let i = 0; i < state.rawRows.length; i++) {
+        const r = state.rawRows[i];
+        const login = String(r[m.login] || '').trim().toUpperCase();
+        const dt = parseLocalDate(r[m.time]);
+        if (!login || !dt) { skipped++; continue; }
+        const qty = m.qty ? parseNumberSafe(r[m.qty]) : 1;
+        const loc = m.loc ? String(r[m.loc] || '').trim() : '';
+        const win = getShiftWindow(dt, strict06);
+        const shiftKey = `${login}|${win.key}`;
+        shiftSet.set(win.label, win.label);
+        records.push({ login, dt, qty, loc, winKey: win.key, winLabel: win.label, shiftKey });
+      }
+
+      const filterEl = el('filterShift');
+      const prevFilter = filterEl.value;
+      const labels = Array.from(shiftSet.values()).sort();
+      filterEl.innerHTML = `<option value="ALL">Wszystkie zmiany</option>` +
+        labels.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
+      filterEl.value = labels.includes(prevFilter) ? prevFilter : 'ALL';
+
+      const activeFilter = filterEl.value;
+      const filtered = activeFilter === 'ALL' ? records : records.filter(x => x.winLabel === activeFilter);
+
+      const sessionsMap = new Map();
+      const hourlyMap = new Map();
+
+      for (const rec of filtered) {
+        if (!sessionsMap.has(rec.shiftKey)) {
+          sessionsMap.set(rec.shiftKey, { shiftKey: rec.shiftKey, login: rec.login, winLabel: rec.winLabel, items: [], qty: 0, tasks: 0 });
+        }
+        const s = sessionsMap.get(rec.shiftKey);
+        s.items.push(rec);
+        s.qty += rec.qty;
+        s.tasks += 1;
+
+        const hKey = pad2(rec.dt.getHours()) + ':00';
+        if (!hourlyMap.has(hKey)) {
+          hourlyMap.set(hKey, { hour: hKey, hNum: rec.dt.getHours(), tasks: 0, qty: 0, sessions: new Set() });
+        }
+        const hh = hourlyMap.get(hKey);
+        hh.tasks += 1;
+        hh.qty += rec.qty;
+        hh.sessions.add(rec.shiftKey);
+      }
+
+      let sessions = [];
+      let stopsLog = [];
+      let stopsSummary = [];
+      let totalQty = 0, totalTasks = 0, unmappedCount = 0;
+
+      for (const s of sessionsMap.values()) {
+        s.items.sort((a, b) => a.dt - b.dt);
+        const minDt = s.items[0].dt;
+        const maxDt = s.items[s.items.length - 1].dt;
+        const durationH = Math.max((maxDt - minDt) / 3600000, 1 / 60);
+        const rate = s.qty / durationH;
+        const dInfo = state.dict[s.login];
+        const name = dInfo ? dInfo.name : 'BRAK W SŁOWNIKU';
+        const shift = dInfo ? dInfo.shift : '—';
+        if (!dInfo) unmappedCount++;
+
+        totalQty += s.qty;
+        totalTasks += s.tasks;
+
+        let stopCount = 0, stopSum = 0, stopMax = 0;
+        for (let i = 1; i < s.items.length; i++) {
+          const gapMin = (s.items[i].dt - s.items[i - 1].dt) / 60000;
+          if (gapMin >= stopThreshold) {
+            stopCount++;
+            stopSum += gapMin;
+            if (gapMin > stopMax) stopMax = gapMin;
+            stopsLog.push({
+              shiftKey: s.shiftKey, login: s.login, name,
+              from: formatDateTime(s.items[i - 1].dt),
+              to: formatDateTime(s.items[i].dt),
+              min: gapMin, prevLoc: s.items[i - 1].loc, nextLoc: s.items[i].loc
+            });
+          }
+        }
+        if (stopCount > 0) {
+          stopsSummary.push({ shiftKey: s.shiftKey, login: s.login, name, shift, count: stopCount, sumMin: stopSum, maxMin: stopMax });
+        }
+
+        sessions.push({
+          shiftKey: s.shiftKey, login: s.login, name, shift, winLabel: s.winLabel,
+          startStr: formatDateTime(minDt), endStr: formatDateTime(maxDt),
+          tasks: s.tasks, qty: s.qty, durationH, rate, vsTarget: rate - target,
+          stopCount, stopSum, stopMax
+        });
+      }
+
+      if (searchQ) {
+        sessions = sessions.filter(s => s.login.toLowerCase().includes(searchQ) || s.name.toLowerCase().includes(searchQ));
+        stopsSummary = stopsSummary.filter(s => s.login.toLowerCase().includes(searchQ) || s.name.toLowerCase().includes(searchQ));
+        stopsLog = stopsLog.filter(s => s.login.toLowerCase().includes(searchQ) || s.name.toLowerCase().includes(searchQ));
+      }
+
+      stopsLog.sort((a, b) => b.min - a.min);
+      stopsSummary.sort((a, b) => b.sumMin - a.sumMin);
+
+      const hourly = Array.from(hourlyMap.values()).sort((a, b) => {
+        const oa = a.hNum >= 22 ? a.hNum - 22 : a.hNum + 2;
+        const ob = b.hNum >= 22 ? b.hNum - 22 : b.hNum + 2;
+        return oa - ob;
+      }).map(h => {
+        const sCount = h.sessions.size || 1;
+        const estRate = h.qty / sCount;
+        return { hour: h.hour, tasks: h.tasks, qty: h.qty, sessions: sCount, estRate, vsTarget: estRate - target, pct: (estRate / target) * 100 };
+      });
+
+      const avgRate = sessions.length ? sessions.reduce((acc, x) => acc + x.rate, 0) / sessions.length : 0;
+      const countOk = sessions.filter(s => s.rate >= target).length;
+      const pctOk = sessions.length ? (countOk / sessions.length) * 100 : 0;
+      const totalStopsMin = stopsLog.reduce((acc, x) => acc + x.min, 0);
+
+      el('statusSummary').textContent = `Źródło: ${state.fileName} • ${filtered.length} wierszy (pominięto: ${skipped})`;
+      el('kpiQty').textContent = Math.round(totalQty).toLocaleString('pl-PL');
+      el('kpiRows').textContent = `${totalTasks.toLocaleString('pl-PL')} zadań`;
+      el('kpiSessions').textContent = sessions.length;
+      el('kpiAvgRate').textContent = avgRate.toFixed(1);
+      el('kpiTargetSub').textContent = `cel: ${target} szt./h`;
+      el('kpiPctOk').textContent = `${pctOk.toFixed(0)}%`;
+      el('kpiCountOk').textContent = `${countOk} / ${sessions.length} sesji`;
+      const totalWorkMin = sessions.reduce((acc, x) => acc + (x.durationH * 60), 0);
+      const stopsPct = totalWorkMin > 0 ? (totalStopsMin / totalWorkMin) * 100 : 0;
+      const stopStyle = stopPctColor(stopsPct);
+      el('kpiStopsPct').textContent = `${stopsPct.toFixed(1)}%`;
+      el('kpiStopsPct').style.color = stopStyle.hex;
+      el('kpiStops').textContent = `(${stopsLog.length})`;
+      el('kpiStopsMin').textContent = `${formatDurationFromMinutes(totalStopsMin)} łącznie (${Math.round(totalStopsMin)} min)`;
+      el('kpiStopsFace').textContent = stopStyle.face;
+      el('kpiStopsCard').style.backgroundColor = stopStyle.bg;
+      el('kpiStopsCard').style.borderColor = stopStyle.hex;
+      el('kpiUnmapped').textContent = unmappedCount;
+
+      // Tabela godzinowa + stopka SUMA/ŚREDNIA
+      el('tbodyHourly').innerHTML = hourly.length ? hourly.map(h => `
+        <tr>
+          <td class="font-semibold">${h.hour}</td>
+          <td class="text-right">${h.tasks.toLocaleString('pl-PL')}</td>
+          <td class="text-right font-semibold">${Math.round(h.qty).toLocaleString('pl-PL')}</td>
+          <td class="text-right">${h.sessions}</td>
+          <td class="text-right ${getRateClass(h.estRate, target)}">${h.estRate.toFixed(1)}</td>
+          <td class="text-right font-semibold ${h.vsTarget >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${h.vsTarget >= 0 ? '+' : ''}${h.vsTarget.toFixed(1)}</td>
+          <td class="text-right font-semibold">${h.pct.toFixed(0)}%</td>
+        </tr>`).join('') : `<tr><td colspan="7" class="py-4 text-center text-slate-400">Brak danych</td></tr>`;
+
+      if (hourly.length) {
+        const sumHQty = hourly.reduce((a, x) => a + x.qty, 0);
+        const sumHTasks = hourly.reduce((a, x) => a + x.tasks, 0);
+        const avgHRate = hourly.reduce((a, x) => a + x.estRate, 0) / hourly.length;
+        el('tfootHourly').innerHTML = `<tr>
+          <td>SUMA / ŚR.</td>
+          <td class="text-right">${sumHTasks.toLocaleString('pl-PL')}</td>
+          <td class="text-right">${Math.round(sumHQty).toLocaleString('pl-PL')}</td>
+          <td class="text-right">—</td>
+          <td class="text-right">${avgHRate.toFixed(1)}</td>
+          <td class="text-right">${(avgHRate - target) >= 0 ? '+' : ''}${(avgHRate - target).toFixed(1)}</td>
+          <td class="text-right">${((avgHRate / target) * 100).toFixed(0)}%</td>
+        </tr>`;
+      } else el('tfootHourly').innerHTML = '';
+
+      // Tabele sesji
+      el('titleSessionsLong').textContent = `Wydajność (> ${splitH} h) per login`;
+      el('titleSessionsShort').textContent = `Wydajność (≤ ${splitH} h) per login`;
+      if (el('titleChartSplit')) el('titleChartSplit').textContent = `3. Struktura czasu pracy (> ${splitH} h vs ≤ ${splitH} h)`;
+
+      const sortedSess = sortArray(sessions);
+      const longSess = sortedSess.filter(s => s.durationH > splitH);
+      const shortSess = sortedSess.filter(s => s.durationH <= splitH);
+      el('countSessionsLong').textContent = `${longSess.length} sesji`;
+      el('countSessionsShort').textContent = `${shortSess.length} sesji`;
+
+      const renderSessionRows = (arr) => arr.length ? arr.map(s => `
+        <tr>
+          <td class="font-mono text-[11px] text-slate-500">${escapeHtml(s.shiftKey)}</td>
+          <td class="font-semibold">${escapeHtml(s.login)}</td>
+          <td class="${s.name === 'BRAK W SŁOWNIKU' ? 'text-rose-600 font-semibold' : ''}">${escapeHtml(s.name)}</td>
+          <td>${escapeHtml(s.shift)}</td>
+          <td class="text-slate-600">${escapeHtml(s.winLabel)}</td>
+          <td class="font-mono text-[11px]">${escapeHtml(s.startStr || '')}</td>
+          <td class="font-mono text-[11px]">${escapeHtml(s.endStr || '')}</td>
+          <td class="text-right">${s.tasks}</td>
+          <td class="text-right font-semibold">${Math.round(s.qty)}</td>
+          <td class="text-right">${s.durationH.toFixed(2)}</td>
+          <td class="text-right font-mono">${formatDurationHHMM(s.durationH)}</td>
+          <td class="text-right ${getRateClass(s.rate, target)}">${s.rate.toFixed(1)}</td>
+          <td class="text-right font-semibold ${s.vsTarget >= 0 ? 'text-emerald-700' : 'text-rose-700'}">${s.vsTarget >= 0 ? '+' : ''}${s.vsTarget.toFixed(1)}</td>
+          <td class="text-right">${s.stopCount || 0}</td>
+          <td class="text-right font-semibold ${(s.stopSum || 0) >= 30 ? 'badge-bad' : (s.stopSum || 0) >= 15 ? 'badge-warn' : ''}">${formatDurationFromMinutes(s.stopSum || 0)}</td>
+          <td class="text-right">${formatDurationFromMinutes(s.stopMax || 0)}</td>
+        </tr>`).join('') : `<tr><td colspan="11" class="py-4 text-center text-slate-400">Brak sesji w tej grupie</td></tr>`;
+
+      const renderSessionFooter = (arr) => {
+        if (!arr.length) return '';
+        const sumT = arr.reduce((a, x) => a + x.tasks, 0);
+        const sumQ = arr.reduce((a, x) => a + x.qty, 0);
+        const sumH = arr.reduce((a, x) => a + x.durationH, 0);
+        const avgR = arr.reduce((a, x) => a + x.rate, 0) / arr.length;
+        const sumSC = arr.reduce((a, x) => a + (x.stopCount || 0), 0);
+        const sumSM = arr.reduce((a, x) => a + (x.stopSum || 0), 0);
+        const maxSM = arr.length ? Math.max(...arr.map(x => x.stopMax || 0)) : 0;
+        return `<tr>
+          <td colspan="7">SUMA / ŚREDNIA (${arr.length} sesji)</td>
+          <td class="text-right">${sumT.toLocaleString('pl-PL')}</td>
+          <td class="text-right">${Math.round(sumQ).toLocaleString('pl-PL')}</td>
+          <td class="text-right">${sumH.toFixed(2)}</td>
+          <td class="text-right font-mono">${formatDurationHHMM(sumH)}</td>
+          <td class="text-right">${avgR.toFixed(1)}</td>
+          <td class="text-right">${(avgR - target) >= 0 ? '+' : ''}${(avgR - target).toFixed(1)}</td>
+          <td class="text-right">${sumSC}</td>
+          <td class="text-right">${formatDurationFromMinutes(sumSM)}</td>
+          <td class="text-right">${formatDurationFromMinutes(maxSM)}</td>
+        </tr>`;
+      };
+
+      el('tbodySessionsLong').innerHTML = renderSessionRows(longSess);
+      el('tfootSessionsLong').innerHTML = renderSessionFooter(longSess);
+      el('tbodySessionsShort').innerHTML = renderSessionRows(shortSess);
+      el('tfootSessionsShort').innerHTML = renderSessionFooter(shortSess);
+
+      // Postoje podsumowanie
+      el('tbodyStopsSummary').innerHTML = stopsSummary.length ? stopsSummary.map(s => `
+        <tr>
+          <td class="font-mono text-[11px] text-slate-500">${escapeHtml(s.shiftKey)}</td>
+          <td class="font-semibold">${escapeHtml(s.login)}</td>
+          <td>${escapeHtml(s.name)}</td>
+          <td>${escapeHtml(s.shift)}</td>
+          <td class="text-right">${s.count}</td>
+          <td class="text-right font-semibold ${s.sumMin >= 30 ? 'badge-bad' : s.sumMin >= 15 ? 'badge-warn' : ''}">${formatDurationFromMinutes(s.sumMin)}</td>
+          <td class="text-right">${formatDurationFromMinutes(s.maxMin)}</td>
+        </tr>`).join('') : `<tr><td colspan="7" class="py-4 text-center text-slate-400">Brak postojów</td></tr>`;
+
+      el('tfootStopsSummary').innerHTML = stopsSummary.length ? `<tr>
+        <td colspan="4">SUMA (${stopsSummary.length} osób)</td>
+        <td class="text-right">${stopsSummary.reduce((a, x) => a + x.count, 0)}</td>
+        <td class="text-right">${formatDurationFromMinutes(stopsSummary.reduce((a, x) => a + x.sumMin, 0))}</td>
+        <td class="text-right">${formatDurationFromMinutes(Math.max(...stopsSummary.map(x => x.maxMin)))}</td>
+      </tr>` : '';
+
+      // Postoje log — grupowanie po Klucz_Zmiany / Loginie z rozwijaniem i otwieraniem w nowym oknie
+      const groupedStopsMap = new Map();
+      for (const st of stopsLog) {
+        if (!groupedStopsMap.has(st.shiftKey)) {
+          groupedStopsMap.set(st.shiftKey, {
+            shiftKey: st.shiftKey,
+            login: st.login,
+            name: st.name,
+            items: [],
+            sumMin: 0,
+            maxMin: 0
+          });
+        }
+        const g = groupedStopsMap.get(st.shiftKey);
+        g.items.push(st);
+        g.sumMin += st.min;
+        if (st.min > g.maxMin) g.maxMin = st.min;
+      }
+      const groupedStops = Array.from(groupedStopsMap.values()).sort((a, b) => b.sumMin - a.sumMin);
+
+      if (!groupedStops.length) {
+        el('tbodyStopsLog').innerHTML = `<tr><td colspan="8" class="py-4 text-center text-slate-400">Brak postojów</td></tr>`;
+      } else {
+        el('tbodyStopsLog').innerHTML = groupedStops.map(g => {
+          const isOpen = state.expandedStopKeys.has(g.shiftKey);
+          const rowTone = g.maxMin >= 30 ? 'bg-rose-50' : g.maxMin >= 15 ? 'bg-amber-50' : '';
+          const encodedKey = encodeURIComponent(g.shiftKey);
+          const detailRows = g.items.map(it => `
+            <tr class="${it.min >= 30 ? 'bg-rose-50/80' : it.min >= 15 ? 'bg-amber-50/80' : ''}">
+              <td class="font-mono text-[11px]">${escapeHtml(it.from)}</td>
+              <td class="font-mono text-[11px]">${escapeHtml(it.to)}</td>
+              <td class="text-right font-bold ${it.min >= 30 ? 'text-rose-700' : it.min >= 15 ? 'text-amber-700' : 'text-slate-800'}">${formatDurationFromMinutes(it.min)}</td>
+              <td class="font-mono text-[11px]">${escapeHtml(it.prevLoc || '—')}</td>
+              <td class="font-mono text-[11px]">${escapeHtml(it.nextLoc || '—')}</td>
+            </tr>`).join('');
+
+          return `
+            <tr class="stop-group-row ${rowTone}" data-stop-key="${encodedKey}">
+              <td class="text-center font-bold text-blue-700">${isOpen ? '▾' : '▸'}</td>
+              <td class="font-mono text-[11px] text-slate-600">${escapeHtml(g.shiftKey)}</td>
+              <td class="font-semibold text-blue-800 underline decoration-dotted">${escapeHtml(g.login)}</td>
+              <td>${escapeHtml(g.name)}</td>
+              <td class="text-right font-semibold">${g.items.length}</td>
+              <td class="text-right font-bold ${g.sumMin >= 30 ? 'badge-bad' : g.sumMin >= 15 ? 'badge-warn' : ''}">${formatDurationFromMinutes(g.sumMin)}</td>
+              <td class="text-right font-bold ${g.maxMin >= 30 ? 'text-rose-700' : g.maxMin >= 15 ? 'text-amber-700' : ''}">${formatDurationFromMinutes(g.maxMin)}</td>
+              <td class="text-center">
+                <button type="button" data-open-window="${encodedKey}" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-blue-700 text-white text-[11px] font-semibold">Nowe okno</button>
+              </td>
+            </tr>
+            <tr class="stop-detail-row ${isOpen ? '' : 'hidden'}" data-detail-key="${encodedKey}">
+              <td colspan="8">
+                <div class="stop-detail-box">
+                  <div class="text-[11px] font-bold text-slate-700 mb-1">Przestoje zbieracza ${escapeHtml(g.login)} (${escapeHtml(g.name)}) — ${g.items.length} zdarzeń, suma ${formatDurationFromMinutes(g.sumMin)} min</div>
+                  <table class="excel-table">
+                    <thead>
+                      <tr>
+                        <th>Od</th>
+                        <th>Do</th>
+                        <th class="text-right">Postój [min]</th>
+                        <th>Poprzednia lok.</th>
+                        <th>Następna lok.</th>
+                      </tr>
+                    </thead>
+                    <tbody>${detailRows}</tbody>
+                  </table>
+                </div>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+
+      state.lastResult = { sessions, hourly, stopsSummary, stopsLog, records: filtered, target, stopThreshold, longCount: longSess.length, shortCount: shortSess.length };
+      renderCharts(hourly, sessions, stopsSummary, longSess.length, shortSess.length, target, splitH);
+      renderWorkerHourlyChart(filtered, sessions, target, stopThreshold);
+    }
+
+
+    function renderWorkerHourlyChart(records, sessions, target, stopThreshold) {
+      const pickerEl = el('workerPickerList');
+      const selectEl = el('selectWorkerHourly');
+      const badgeEl = el('badgeWorkerSelected');
+      if (!pickerEl || !selectEl || !badgeEl) return;
+
+      if (state.charts.workerHourly) {
+        state.charts.workerHourly.destroy();
+        state.charts.workerHourly = null;
+      }
+
+      if (!sessions || !sessions.length) {
+        pickerEl.innerHTML = '<div class="py-4 text-center text-slate-400">Brak danych</div>';
+        selectEl.innerHTML = '<option value="">— brak pracowników —</option>';
+        badgeEl.textContent = 'Brak wybranego pracownika';
+        return;
+      }
+
+      // Unikalni pracownicy (po loginie, z nazwiskiem ze słownika)
+      const workersMap = new Map();
+      sessions.forEach(s => {
+        if (!workersMap.has(s.login)) {
+          workersMap.set(s.login, { login: s.login, name: s.name, qty: 0, rateSum: 0, count: 0 });
+        }
+        const w = workersMap.get(s.login);
+        w.qty += s.qty;
+        w.rateSum += s.rate;
+        w.count += 1;
+      });
+      const workers = Array.from(workersMap.values()).sort((a, b) => {
+        const labelA = (a.name && a.name !== 'BRAK W SŁOWNIKU' ? a.name : a.login);
+        const labelB = (b.name && b.name !== 'BRAK W SŁOWNIKU' ? b.name : b.login);
+        return labelA.localeCompare(labelB, 'pl');
+      });
+
+      if (!state.selectedWorkerKey || !workersMap.has(state.selectedWorkerKey)) {
+        state.selectedWorkerKey = workers[0].login;
+      }
+      const selectedLogin = state.selectedWorkerKey;
+      const selectedWorker = workersMap.get(selectedLogin);
+      const displayName = selectedWorker && selectedWorker.name && selectedWorker.name !== 'BRAK W SŁOWNIKU'
+        ? `${selectedWorker.name} (${selectedWorker.login})`
+        : selectedLogin;
+      badgeEl.textContent = displayName;
+
+      selectEl.innerHTML = workers.map(w => {
+        const lbl = w.name && w.name !== 'BRAK W SŁOWNIKU' ? `${w.name} (${w.login})` : w.login;
+        return `<option value="${escapeHtml(w.login)}" ${w.login === selectedLogin ? 'selected' : ''}>${escapeHtml(lbl)}</option>`;
+      }).join('');
+
+      pickerEl.innerHTML = workers.map(w => {
+        const isActive = w.login === selectedLogin;
+        const avgR = w.count ? (w.rateSum / w.count) : 0;
+        const primary = w.name && w.name !== 'BRAK W SŁOWNIKU' ? w.name : w.login;
+        return `<button type="button" data-worker-login="${escapeHtml(w.login)}" class="w-full text-left px-2 py-1.5 rounded flex items-center justify-between gap-2 transition ${isActive ? 'bg-blue-600 text-white font-semibold' : 'hover:bg-blue-50 text-slate-800'}">
+          <span class="truncate">${escapeHtml(primary)}</span>
+          <span class="text-[10px] shrink-0 ${isActive ? 'text-blue-100' : 'text-slate-500'}">${avgR.toFixed(0)}/h</span>
+        </button>`;
+      }).join('');
+
+      // Agregacja godzinowa dla wybranego pracownika
+      const workerRecs = (records || []).filter(r => r.login === selectedLogin);
+      const hMap = new Map();
+      workerRecs.forEach(r => {
+        const hNum = r.dt.getHours();
+        const hKey = pad2(hNum) + ':00';
+        if (!hMap.has(hKey)) hMap.set(hKey, { hour: hKey, hNum, qty: 0, tasks: 0, minDt: r.dt, maxDt: r.dt });
+        const item = hMap.get(hKey);
+        item.qty += r.qty;
+        item.tasks += 1;
+        if (r.dt < item.minDt) item.minDt = r.dt;
+        if (r.dt > item.maxDt) item.maxDt = r.dt;
+      });
+
+      // Przerwy / przestoje wybranego pracownika przypisane do godziny zakończenia postoju
+      const stopThresh = Math.max(1, parseNumberSafe(stopThreshold ?? el('paramStopMin')?.value) || 5);
+      const sortedWorkerRecs = [...workerRecs].sort((a, b) => a.dt - b.dt);
+      const stopsByHour = new Map();
+      for (let i = 1; i < sortedWorkerRecs.length; i++) {
+        const gapMin = (sortedWorkerRecs[i].dt - sortedWorkerRecs[i - 1].dt) / 60000;
+        if (gapMin >= stopThresh) {
+          const shKey = pad2(sortedWorkerRecs[i].dt.getHours()) + ':00';
+          if (!stopsByHour.has(shKey)) stopsByHour.set(shKey, { min: 0, count: 0 });
+          const st = stopsByHour.get(shKey);
+          st.min += gapMin;
+          st.count += 1;
+        }
+      }
+
+      const hourlyWorker = Array.from(hMap.values()).sort((a, b) => {
+        const oa = a.hNum >= 22 ? a.hNum - 22 : a.hNum + 2;
+        const ob = b.hNum >= 22 ? b.hNum - 22 : b.hNum + 2;
+        return oa - ob;
+      }).map(h => {
+        const spanH = Math.max((h.maxDt - h.minDt) / 3600000, 0.25);
+        const rate = h.tasks > 1 ? (h.qty / spanH) : h.qty;
+        const st = stopsByHour.get(h.hour) || { min: 0, count: 0 };
+        return { ...h, rate, stopMin: st.min, stopCount: st.count };
+      });
+
+      if (typeof Chart === 'undefined') return;
+      const hasDL = typeof ChartDataLabels !== 'undefined';
+
+      // Wzór kreskowania (hatch) dla strefy postojów w danej godzinie
+      const hatchCanvas = document.createElement('canvas');
+      hatchCanvas.width = 12;
+      hatchCanvas.height = 12;
+      const hctx = hatchCanvas.getContext('2d');
+      hctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
+      hctx.fillRect(0, 0, 12, 12);
+      hctx.strokeStyle = 'rgba(185, 28, 28, 0.55)';
+      hctx.lineWidth = 2;
+      hctx.beginPath();
+      hctx.moveTo(0, 12);
+      hctx.lineTo(12, 0);
+      hctx.stroke();
+
+      const stopOverlayPlugin = {
+        id: 'workerStopBandOverlay',
+        beforeDatasetsDraw(chart) {
+          const { ctx, chartArea, scales } = chart;
+          if (!chartArea || !scales.x) return;
+          const pattern = ctx.createPattern(hatchCanvas, 'repeat');
+          ctx.save();
+          hourlyWorker.forEach((row, idx) => {
+            if (!row || row.stopMin <= 0) return;
+            const ratio = Math.min(row.stopMin / 60, 1);
+            const centerX = scales.x.getPixelForValue(idx);
+            const colW = hourlyWorker.length > 1
+              ? Math.abs(scales.x.getPixelForValue(1) - scales.x.getPixelForValue(0)) * 0.84
+              : Math.min(90, (chartArea.right - chartArea.left) * 0.5);
+            const left = centerX - colW / 2;
+            const bandH = (chartArea.bottom - chartArea.top) * ratio;
+            const top = chartArea.bottom - bandH;
+
+            ctx.fillStyle = pattern || 'rgba(220, 38, 38, 0.18)';
+            ctx.fillRect(left, top, colW, bandH);
+
+            ctx.strokeStyle = 'rgba(185, 28, 28, 0.75)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(left, top, colW, bandH);
+
+            // Etykieta czasu postoju u góry zacienionej strefy
+            ctx.fillStyle = '#7f1d1d';
+            ctx.font = 'bold 10px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(`⏸ ${formatDurationFromMinutes(row.stopMin)}`, centerX, Math.max(chartArea.top + 12, top - 2));
+          });
+          ctx.restore();
+        }
+      };
+
+      state.charts.workerHourly = new Chart(el('chartWorkerHourly').getContext('2d'), {
+        type: 'bar',
+        plugins: [stopOverlayPlugin],
+        data: {
+          labels: hourlyWorker.map(h => h.hour),
+          datasets: [
+            {
+              label: `Wydajność ${selectedLogin} [szt./h]`,
+              data: hourlyWorker.map(h => Number(h.rate.toFixed(1))),
+              backgroundColor: hourlyWorker.map(h => h.rate >= target ? '#10b981' : h.rate >= target * 0.85 ? '#f59e0b' : '#ef4444'),
+              borderColor: '#0f172a',
+              borderWidth: 1,
+              borderRadius: 4,
+              barPercentage: 0.58,
+              categoryPercentage: 0.82,
+              yAxisID: 'y'
+            },
+            {
+              label: `Cel (${target})`,
+              data: hourlyWorker.map(() => target),
+              type: 'line',
+              borderColor: '#1e293b',
+              borderDash: [5, 4],
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false,
+              yAxisID: 'y',
+              datalabels: { display: false }
+            }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, position: 'left', title: { display: true, text: 'Wydajność [szt./h]' } }
+          },
+          plugins: {
+            legend: {
+              labels: {
+                generateLabels: (chart) => {
+                  const base = Chart.defaults.plugins.legend.labels.generateLabels(chart);
+                  base.push({
+                    text: 'Strefa postoju (udział z 60 min + ⏸ czas)',
+                    fillStyle: 'rgba(220, 38, 38, 0.25)',
+                    strokeStyle: '#b91c1c',
+                    lineWidth: 1.5,
+                    hidden: false
+                  });
+                  return base;
+                }
+              }
+            },
+            tooltip: {
+              callbacks: {
+                afterLabel: (ctx) => {
+                  const row = hourlyWorker[ctx.dataIndex];
+                  if (!row) return '';
+                  const pctHour = Math.min((row.stopMin / 60) * 100, 100);
+                  return `Ilość: ${Math.round(row.qty)} szt. • Zadania: ${row.tasks} • Postoje: ${formatDurationFromMinutes(row.stopMin)} (${pctHour.toFixed(0)}% godz., ${row.stopCount})`;
+                }
+              }
+            },
+            datalabels: hasDL ? {
+              anchor: 'end', align: 'top', color: '#0f172a', font: { size: 10, weight: 'bold' },
+              formatter: (v, ctx) => ctx.datasetIndex === 0 ? Math.round(v) : ''
+            } : {}
+          }
+        }
+      });
+    }
+
+    function destroyCharts() {
+      Object.keys(state.charts).forEach(k => {
+        if (state.charts[k]) { state.charts[k].destroy(); state.charts[k] = null; }
+      });
+    }
+
+    function renderCharts(hourly, allSessions, stopsSummary, longCount, shortCount, target, splitH = 3) {
+      if (typeof Chart === 'undefined') return;
+      destroyCharts();
+
+      const hasDL = typeof ChartDataLabels !== 'undefined';
+
+      // 1. Wydajność godzinowa
+      state.charts.hourlyRate = new Chart(el('chartHourlyRate').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: hourly.map(h => h.hour),
+          datasets: [
+            {
+              label: 'Szac. szt./h',
+              data: hourly.map(h => Number(h.estRate.toFixed(1))),
+              backgroundColor: hourly.map(h => h.estRate >= target ? '#10b981' : h.estRate >= target * 0.85 ? '#f59e0b' : '#ef4444'),
+              borderRadius: 4
+            },
+            {
+              label: `Cel (${target})`,
+              data: hourly.map(() => target),
+              type: 'line',
+              borderColor: '#1e293b',
+              borderDash: [5, 4],
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false,
+              datalabels: { display: false }
+            }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true } },
+          plugins: {
+            datalabels: hasDL ? { anchor: 'end', align: 'top', color: '#0f172a', font: { size: 10, weight: 'bold' }, formatter: v => Math.round(v) } : {}
+          }
+        }
+      });
+
+      // 2. Wolumen godzinowy + sesje
+      state.charts.hourlyVol = new Chart(el('chartHourlyVol').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: hourly.map(h => h.hour),
+          datasets: [
+            {
+              label: 'Ilość (szt.)',
+              data: hourly.map(h => Math.round(h.qty)),
+              backgroundColor: '#3b82f6',
+              borderRadius: 4,
+              yAxisID: 'y'
+            },
+            {
+              label: 'Aktywne sesje',
+              data: hourly.map(h => h.sessions),
+              type: 'line',
+              borderColor: '#f59e0b',
+              backgroundColor: '#f59e0b',
+              borderWidth: 2,
+              yAxisID: 'y1',
+              datalabels: { display: false }
+            }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, position: 'left' },
+            y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false } }
+          },
+          plugins: {
+            datalabels: hasDL ? { anchor: 'end', align: 'top', color: '#1e3a8a', font: { size: 10, weight: 'bold' } } : {}
+          }
+        }
+      });
+
+      // 3. Porównanie PICK vs PUT per zmiana (operacje + podział ludzi w liczbach i %)
+      const pickOps = state.mode === 'PICKING' ? state.rawRows.length : state.putRows.length;
+      const putOps = state.mode === 'PUTAWAY' ? state.rawRows.length : state.putRows.length;
+      const totalOps = pickOps + putOps;
+      const pickOpsPct = totalOps ? (pickOps / totalOps) * 100 : 0;
+      const putOpsPct = totalOps ? (putOps / totalOps) * 100 : 0;
+
+      const pickUsersSet = new Set(state.mode === 'PICKING' ? allSessions.map(s => s.login) : []);
+      const putUsersSet = new Set(state.mode === 'PUTAWAY' ? allSessions.map(s => s.login) : []);
+      if (state.putRows.length && state.mapping.login) {
+        const putLoginCol = state.headers.includes(state.mapping.login) ? state.mapping.login : Object.keys(state.putRows[0] || {})[0];
+        if (putLoginCol) {
+          state.putRows.forEach(r => {
+            const lg = String(r[putLoginCol] || '').trim().toUpperCase();
+            if (lg) putUsersSet.add(lg);
+          });
+        }
+      }
+      const totalUsers = pickUsersSet.size + putUsersSet.size;
+      const pickUsersPct = totalUsers ? (pickUsersSet.size / totalUsers) * 100 : 0;
+      const putUsersPct = totalUsers ? (putUsersSet.size / totalUsers) * 100 : 0;
+
+      el('pickOpsStat').textContent = `${pickOps.toLocaleString('pl-PL')} (${pickOpsPct.toFixed(1)}%)`;
+      el('putOpsStat').textContent = `${putOps.toLocaleString('pl-PL')} (${putOpsPct.toFixed(1)}%)`;
+      el('pickUsersStat').textContent = `${pickUsersSet.size} loginów (${pickUsersPct.toFixed(1)}%)`;
+      el('putUsersStat').textContent = `${putUsersSet.size} loginów (${putUsersPct.toFixed(1)}%)`;
+      el('badgePickPutLeader').textContent = pickOps === putOps
+        ? 'Równo'
+        : (pickOps > putOps ? `Więcej PICK (+${(pickOpsPct - putOpsPct).toFixed(1)} pp)` : `Więcej PUT (+${(putOpsPct - pickOpsPct).toFixed(1)} pp)`);
+
+      state.charts.pickPut = new Chart(el('chartPickPut').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: ['Operacje', 'Ludzie (loginy)'],
+          datasets: [
+            { label: 'PICK', data: [pickOps, pickUsersSet.size], backgroundColor: '#2563eb', borderRadius: 4 },
+            { label: 'PUT', data: [putOps, putUsersSet.size], backgroundColor: '#f59e0b', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true } },
+          plugins: {
+            legend: { position: 'bottom' },
+            datalabels: hasDL ? { anchor: 'end', align: 'top', color: '#0f172a', font: { size: 10, weight: 'bold' } } : {}
+          }
+        }
+      });
+
+      // 4. Wszystkie loginy — wydajność (w zakładce Wszystkie: najpierw > splitH, potem <= splitH)
+      const bucket = state.chart4Bucket || 'ALL';
+      const gtSessions = allSessions.filter(s => s.durationH > splitH).sort((a, b) => b.rate - a.rate);
+      const leSessions = allSessions.filter(s => s.durationH <= splitH).sort((a, b) => b.rate - a.rate);
+      let sessionsByRate = [];
+      if (bucket === 'GT') sessionsByRate = gtSessions;
+      else if (bucket === 'LE') sessionsByRate = leSessions;
+      else {
+        const dividerRow = {
+          isDivider: true,
+          shiftKey: '__DIVIDER__',
+          login: `── ≤ ${splitH} h (krótsze sesje) ──`,
+          name: '',
+          rate: 0
+        };
+        sessionsByRate = leSessions.length ? [...gtSessions, dividerRow, ...leSessions] : gtSessions;
+      }
+      const realSessionsCount = sessionsByRate.filter(s => !s.isDivider).length;
+      const bucketLabel = bucket === 'GT' ? `> ${splitH} h` : bucket === 'LE' ? `≤ ${splitH} h` : `> ${splitH} h najpierw`;
+      el('badgeChartSessionsCount').textContent = `${realSessionsCount} sesji (${bucketLabel})`;
+      const hSess = Math.max(440, sessionsByRate.length * 25 + 50);
+      el('innerChartSessions').style.height = hSess + 'px';
+
+      state.charts.allSessions = new Chart(el('chartAllSessions').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: sessionsByRate.map(s => s.isDivider ? s.login : (s.name && s.name !== 'BRAK W SŁOWNIKU' ? `${s.login} (${s.name})` : s.login)),
+          datasets: [
+            {
+              label: 'szt./h',
+              data: sessionsByRate.map(s => s.isDivider ? 0 : Number(s.rate.toFixed(1))),
+              backgroundColor: sessionsByRate.map(s => s.isDivider ? 'rgba(148,163,184,0.2)' : (s.rate >= target ? '#10b981' : s.rate >= target * 0.85 ? '#f59e0b' : '#ef4444')),
+              borderRadius: 3
+            },
+            {
+              label: `Cel (${target})`,
+              data: sessionsByRate.map(s => s.isDivider ? null : target),
+              type: 'line',
+              borderColor: '#1e293b',
+              borderDash: [5, 4],
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false,
+              datalabels: { display: false }
+            }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true, maintainAspectRatio: false,
+          layout: { padding: { right: 34 } },
+          onClick: (_evt, elements) => {
+            if (!elements || !elements.length) return;
+            const idx = elements[0].index;
+            const row = sessionsByRate[idx];
+            if (!row || row.isDivider) return;
+            openSessionDetailWindow(row);
+          },
+          scales: {
+            x: { beginAtZero: true },
+            y: { ticks: { autoSkip: false, font: { size: 11 } } }
+          },
+          plugins: {
+            legend: { position: 'top' },
+            tooltip: {
+              filter: (ctx) => !sessionsByRate[ctx.dataIndex]?.isDivider,
+              callbacks: {
+                afterLabel: (ctx) => {
+                  const row = sessionsByRate[ctx.dataIndex];
+                  if (!row || row.isDivider) return '';
+                  return `Czas: ${formatDurationHHMM(row.durationH)} (${row.durationH.toFixed(2)} h) • Kliknij po szczegóły`;
+                }
+              }
+            },
+            datalabels: hasDL ? {
+              anchor: 'end', align: 'right', color: '#0f172a', font: { size: 10, weight: 'bold' },
+              formatter: (v, ctx) => sessionsByRate[ctx.dataIndex]?.isDivider ? '' : Number(v).toFixed(0)
+            } : {}
+          }
+        }
+      });
+
+      // 5. Postoje per login (% czasu pracy sesji)
+      const sessionMapByKey = new Map(allSessions.map(s => [s.shiftKey, s]));
+      const stopsPctRows = stopsSummary.map(s => {
+        const sess = sessionMapByKey.get(s.shiftKey);
+        const workMin = sess ? sess.durationH * 60 : 0;
+        const pct = workMin > 0 ? (s.sumMin / workMin) * 100 : 0;
+        return { ...s, pct, workMin };
+      }).sort((a, b) => b.pct - a.pct);
+
+      el('badgeChartStopsCount').textContent = `${stopsPctRows.length} osób`;
+      const hStops = Math.max(440, stopsPctRows.length * 25 + 50);
+      el('innerChartStops').style.height = hStops + 'px';
+
+      state.charts.stopsByUser = new Chart(el('chartStopsByUser').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: stopsPctRows.map(s => s.name && s.name !== 'BRAK W SŁOWNIKU' ? `${s.login} (${s.name})` : s.login),
+          datasets: [{
+            label: 'Udział postojów [% czasu pracy + czas]',
+            data: stopsPctRows.map(s => Number(s.pct.toFixed(1))),
+            backgroundColor: stopsPctRows.map(s => chart5StopColor(s.pct)),
+            borderRadius: 3
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true, maintainAspectRatio: false,
+          layout: { padding: { right: 110 } },
+          onClick: (_evt, elements) => {
+            if (!elements || !elements.length) return;
+            const row = stopsPctRows[elements[0].index];
+            if (row) openCollectorStopsWindow(row.shiftKey);
+          },
+          scales: {
+            x: { beginAtZero: true, ticks: { callback: v => `${v}%` } },
+            y: { ticks: { autoSkip: false, font: { size: 11 } } }
+          },
+          plugins: {
+            legend: { position: 'top' },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const row = stopsPctRows[ctx.dataIndex];
+                  return `${row.pct.toFixed(1)}% (${formatDurationFromMinutes(row.sumMin)} / ${formatDurationFromMinutes(row.workMin)}) • Kliknij po szczegóły`;
+                }
+              }
+            },
+            datalabels: hasDL ? {
+              anchor: 'end', align: 'right', color: '#0f172a', font: { size: 10, weight: 'bold' },
+              formatter: (v, ctx) => {
+                const row = stopsPctRows[ctx.dataIndex];
+                return row ? `${Number(v).toFixed(1)}% (${formatDurationFromMinutes(row.sumMin)})` : `${Number(v).toFixed(1)}%`;
+              }
+            } : {}
+          }
+        }
+      });
+    }
+
+    // ---- Sortowanie tabel po kliknięciu w nagłówek ----
+    document.querySelectorAll('th[data-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const col = th.getAttribute('data-sort');
+        if (state.sort.col === col) state.sort.dir *= -1;
+        else { state.sort.col = col; state.sort.dir = (col === 'login' || col === 'name' || col === 'shiftKey' || col === 'shift' || col === 'winLabel') ? 1 : -1; }
+        processAndRender();
+      });
+    });
+
+    // ---- Eksport XLSX / CSV ----
+    el('btnExportXlsx').addEventListener('click', () => {
+      if (!state.lastResult || typeof XLSX === 'undefined') return alert('Najpierw wgraj plik i przelicz dane.');
+      const wb = XLSX.utils.book_new();
+      const paramsSheet = [
+        { Parametr: 'Cel (szt./h)', Wartosc: state.lastResult.target },
+        { Parametr: 'Próg postoju (min)', Wartosc: parseNumberSafe(el('paramStopMin').value) || 5 },
+        { Parametr: 'Podział sesji (h)', Wartosc: parseNumberSafe(el('paramSplitH').value) || 3 },
+        { Parametr: 'Ścisła granica 06:00', Wartosc: el('paramStrict06').checked ? 'TAK' : 'NIE' },
+        { Parametr: 'Plik źródłowy', Wartosc: state.fileName }
+      ];
+      const splitH = parseNumberSafe(el('paramSplitH').value) || 3;
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(paramsSheet), 'Parametry');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lastResult.sessions), 'Sesje_Wszystkie');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lastResult.sessions.filter(s => s.durationH > splitH)), 'Sesje_Powyzej_3h');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lastResult.sessions.filter(s => s.durationH <= splitH)), 'Sesje_Do_3h');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lastResult.hourly), 'Godzinowe');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lastResult.stopsSummary), 'Postoje_Podsumowanie');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lastResult.stopsLog), 'Postoje_Log');
+      XLSX.writeFile(wb, `MagazynFlow_v11_11_${state.mode}.xlsx`);
+    });
+
+    el('btnExportCsv').addEventListener('click', () => {
+      if (!state.lastResult) return alert('Najpierw wgraj plik i przelicz dane.');
+      const cols = ['shiftKey', 'login', 'name', 'shift', 'winLabel', 'tasks', 'qty', 'durationH', 'rate', 'vsTarget'];
+      const lines = [cols.join(';')].concat(state.lastResult.sessions.map(s => cols.map(c => `"${String(s[c]).replace(/"/g, '""')}"`).join(';')));
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `MagazynFlow_v11_11_${state.mode}.csv`;
+      a.click();
+    });
+
+
+    function openSessionDetailWindow(row) {
+      if (!row) return;
+      const win = window.open('', '_blank', 'width=860,height=520,scrollbars=yes,resizable=yes');
+      if (!win) {
+        alert('Przeglądarka zablokowała nowe okno (pop-up). Zezwól na wyskakujące okienka dla tej strony.');
+        return;
+      }
+      win.document.write(`<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sesja — ${escapeHtml(row.login)} (${escapeHtml(row.name)})</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 20px; color: #0f172a; background: #f8fafc; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; }
+    h1 { font-size: 18px; margin: 0 0 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: #1e293b; color: #fff; padding: 8px 10px; text-align: left; border: 1px solid #334155; }
+    td { padding: 7px 10px; border: 1px solid #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Szczegóły sesji: ${escapeHtml(row.login)} — ${escapeHtml(row.name)}</h1>
+    <table>
+      <tbody>
+        <tr><th>Klucz_Zmiany</th><td>${escapeHtml(row.shiftKey)}</td></tr>
+        <tr><th>Zmiana / Okno</th><td>${escapeHtml(row.shift || '—')} / ${escapeHtml(row.winLabel || '—')}</td></tr>
+        <tr><th>Start – Koniec</th><td>${escapeHtml(row.startStr || '—')} – ${escapeHtml(row.endStr || '—')}</td></tr>
+        <tr><th>Czas pracy</th><td>${(row.durationH || 0).toFixed(2)} h (${formatDurationHHMM(row.durationH || 0)})</td></tr>
+        <tr><th>Zadania / Ilość</th><td>${row.tasks || 0} / ${Math.round(row.qty || 0)} szt.</td></tr>
+        <tr><th>Wydajność</th><td><strong>${(row.rate || 0).toFixed(1)} szt./h</strong> (vs Cel: ${(row.vsTarget || 0) >= 0 ? '+' : ''}${(row.vsTarget || 0).toFixed(1)})</td></tr>
+        <tr><th>Postoje</th><td>${row.stopCount || 0} (suma: ${formatDurationFromMinutes(row.stopSum || 0)}, max: ${formatDurationFromMinutes(row.stopMax || 0)})</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>`);
+      win.document.close();
+    }
+
+    function openCollectorStopsWindow(shiftKey) {
+      if (!state.lastResult) return;
+      const items = state.lastResult.stopsLog.filter(s => s.shiftKey === shiftKey);
+      if (!items.length) return;
+      const first = items[0];
+      const sumMin = items.reduce((a, x) => a + x.min, 0);
+      const maxMin = Math.max(...items.map(x => x.min));
+      const win = window.open('', '_blank', 'width=960,height=640,scrollbars=yes,resizable=yes');
+      if (!win) {
+        alert('Przeglądarka zablokowała nowe okno (pop-up). Zezwól na wyskakujące okienka dla tej strony.');
+        return;
+      }
+      const rowsHtml = items.map(it => `
+        <tr class="${it.min >= 30 ? 'bad' : it.min >= 15 ? 'warn' : ''}">
+          <td>${escapeHtml(it.from)}</td>
+          <td>${escapeHtml(it.to)}</td>
+          <td class="num">${formatDurationFromMinutes(it.min)}</td>
+          <td>${escapeHtml(it.prevLoc || '—')}</td>
+          <td>${escapeHtml(it.nextLoc || '—')}</td>
+        </tr>`).join('');
+
+      win.document.write(`<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <title>Przestoje — ${escapeHtml(first.login)} (${escapeHtml(first.name)})</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 20px; color: #0f172a; background: #f8fafc; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    .meta { font-size: 13px; color: #475569; margin-bottom: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: #1e293b; color: #fff; padding: 8px 10px; text-align: left; border: 1px solid #334155; }
+    td { padding: 7px 10px; border: 1px solid #e2e8f0; font-variant-numeric: tabular-nums; }
+    .num { text-align: right; font-weight: 700; }
+    tr.warn td { background: #fef3c7; color: #92400e; }
+    tr.bad td { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Przestoje zbieracza: ${escapeHtml(first.login)} — ${escapeHtml(first.name)}</h1>
+    <div class="meta">
+      <span><strong>Klucz_Zmiany:</strong> ${escapeHtml(shiftKey)}</span>
+      <span><strong>Liczba postojów:</strong> ${items.length}</span>
+      <span><strong>Suma:</strong> ${formatDurationFromMinutes(sumMin)}</span>
+      <span><strong>Max:</strong> ${formatDurationFromMinutes(maxMin)}</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Od</th>
+          <th>Do</th>
+          <th style="text-align:right;">Postój [min]</th>
+          <th>Poprzednia lok.</th>
+          <th>Następna lok.</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>
+</body>
+</html>`);
+      win.document.close();
+    }
+
+    document.querySelectorAll('#chart4BucketTabs .bucket-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.chart4Bucket = btn.getAttribute('data-bucket') || 'ALL';
+        document.querySelectorAll('#chart4BucketTabs .bucket-btn').forEach(b => {
+          const active = b === btn;
+          b.className = active
+            ? 'bucket-btn px-2 py-0.5 rounded-md bg-slate-900 text-white'
+            : 'bucket-btn px-2 py-0.5 rounded-md text-slate-600 hover:text-slate-900';
+        });
+        if (state.lastResult) {
+          const splitH = Math.max(0.5, parseNumberSafe(el('paramSplitH').value) || 3);
+          renderCharts(
+            state.lastResult.hourly,
+            state.lastResult.sessions,
+            state.lastResult.stopsSummary,
+            state.lastResult.longCount,
+            state.lastResult.shortCount,
+            state.lastResult.target,
+            splitH
+          );
+        }
+      });
+    });
+
+    el('tbodyStopsLog').addEventListener('click', (e) => {
+      const openBtn = e.target.closest('button[data-open-window]');
+      if (openBtn) {
+        e.stopPropagation();
+        openCollectorStopsWindow(decodeURIComponent(openBtn.getAttribute('data-open-window')));
+        return;
+      }
+      const row = e.target.closest('tr.stop-group-row');
+      if (!row) return;
+      const key = decodeURIComponent(row.getAttribute('data-stop-key'));
+      if (state.expandedStopKeys.has(key)) state.expandedStopKeys.delete(key);
+      else state.expandedStopKeys.add(key);
+      processAndRender();
+    });
+
+    el('btnExpandAllStops').addEventListener('click', () => {
+      if (!state.lastResult) return;
+      const allKeys = Array.from(new Set(state.lastResult.stopsLog.map(s => s.shiftKey)));
+      if (state.expandedStopKeys.size >= allKeys.length && allKeys.length > 0) {
+        state.expandedStopKeys.clear();
+      } else {
+        state.expandedStopKeys = new Set(allKeys);
+      }
+      processAndRender();
+    });
+
+    el('workerPickerList').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-worker-login]');
+      if (!btn || !state.lastResult) return;
+      state.selectedWorkerKey = btn.getAttribute('data-worker-login') || '';
+      renderWorkerHourlyChart(state.lastResult.records, state.lastResult.sessions, state.lastResult.target, state.lastResult.stopThreshold);
+    });
+
+    el('selectWorkerHourly').addEventListener('change', (e) => {
+      if (!state.lastResult) return;
+      state.selectedWorkerKey = e.target.value || '';
+      renderWorkerHourlyChart(state.lastResult.records, state.lastResult.sessions, state.lastResult.target, state.lastResult.stopThreshold);
+    });
+
+    // ---- Zdarzenia UI ----
+    el('btnModePicking').addEventListener('click', () => {
+      state.mode = 'PICKING';
+      el('activeProcessBadge').textContent = 'PROCES: PICKING';
+      el('btnModePicking').className = 'px-3 py-1.5 rounded text-xs font-semibold bg-blue-600 text-white';
+      el('btnModePutaway').className = 'px-3 py-1.5 rounded text-xs font-semibold bg-slate-700 text-slate-200 hover:bg-slate-600';
+    });
+    el('btnModePutaway').addEventListener('click', () => {
+      state.mode = 'PUTAWAY';
+      el('activeProcessBadge').textContent = 'PROCES: PUTAWAY';
+      el('btnModePutaway').className = 'px-3 py-1.5 rounded text-xs font-semibold bg-blue-600 text-white';
+      el('btnModePicking').className = 'px-3 py-1.5 rounded text-xs font-semibold bg-slate-700 text-slate-200 hover:bg-slate-600';
+      if (state.headers.length) { autoMapColumns(state.headers); processAndRender(); }
+    });
+
+    el('inputWms').addEventListener('change', (e) => handleWmsFile(e.target.files[0]));
+    el('inputPutaway').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      state.putFileName = file.name;
+      el('badgePutStatus').textContent = file.name;
+      readSpreadsheetFile(file, (rows) => {
+        state.putRows = rows || [];
+        if (state.rawRows.length) processAndRender();
+      });
+    });
+    el('inputDict').addEventListener('change', (e) => handleDictFile(e.target.files[0]));
+    el('searchInput').addEventListener('input', () => processAndRender());
+    ['paramTarget', 'paramStopMin', 'paramSplitH', 'paramStrict06', 'filterShift'].forEach(id => {
+      el(id).addEventListener('change', () => processAndRender());
+    });
+
+    el('btnToggleMapping').addEventListener('click', () => el('mappingPanel').classList.toggle('hidden'));
+    el('btnApplyMapping').addEventListener('click', () => {
+      state.mapping = {
+        login: el('mapLogin').value, time: el('mapTime').value,
+        qty: el('mapQty').value, loc: el('mapLoc').value, task: el('mapTask').value
+      };
+      el('mappingDiag').textContent = `${state.mapping.login || '?'} | ${state.mapping.time || '?'} | ${state.mapping.qty || '?'}`;
+      processAndRender();
+    });
+
+    function wireDrop(zoneId, handler) {
+      const z = el(zoneId);
+      z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('drop-active'); });
+      z.addEventListener('dragleave', () => z.classList.remove('drop-active'));
+      z.addEventListener('drop', (e) => {
+        e.preventDefault();
+        z.classList.remove('drop-active');
+        if (e.dataTransfer.files.length) handler(e.dataTransfer.files[0]);
+      });
+    }
+    wireDrop('dropWms', handleWmsFile);
+    wireDrop('dropDict', handleDictFile);
+
+    el('btnPasteDict').addEventListener('click', () => el('dictModal').classList.remove('hidden'));
+    el('btnCloseDictModal').addEventListener('click', () => el('dictModal').classList.add('hidden'));
+    el('btnSaveDictText').addEventListener('click', () => {
+      el('dictTextarea').value.split(/\r?\n/).forEach(line => {
+        const parts = line.split(/[;\t,]/).map(x => x.trim());
+        if (parts.length >= 2 && parts[0]) {
+          state.dict[parts[0].toUpperCase()] = { shift: parts[1] || '', name: parts[2] || parts[1] || '' };
+        }
+      });
+      el('badgeDictCount').textContent = `${Object.keys(state.dict).length} wpisów`;
+      el('dictModal').classList.add('hidden');
+      if (state.rawRows.length) processAndRender();
+    });
+    el('btnExportDictJson').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state.dict, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'slownik_loginow.json';
+      a.click();
+    });
+    el('inputDictJson').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        try {
+          state.dict = JSON.parse(ev.target.result);
+          el('badgeDictCount').textContent = `${Object.keys(state.dict).length} wpisów`;
+          if (state.rawRows.length) processAndRender();
+        } catch (err) { alert('Niepoprawny plik JSON'); }
+      };
+      r.readAsText(file, 'UTF-8');
+    });
+  </script>
+</body>
+</html>

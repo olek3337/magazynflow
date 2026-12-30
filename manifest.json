@@ -1,0 +1,18 @@
+{
+  "name": "MagazynFlow — Raport zmianowy",
+  "short_name": "MagazynFlow",
+  "description": "Lokalny raport zmianowy Picking & Putaway (PWA)",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
